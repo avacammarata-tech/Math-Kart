@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+
+<html>
+<head>
+  <title>Math Kart Full Game</title>
+  <style>
+    body { margin:0; overflow:hidden; background:black; color:white; font-family:Arial;}
+    canvas { display:block; }
+    #ui {
+      position:absolute;
+      bottom:20px;
+      left:50%;
+      transform:translateX(-50%);
+      background:rgba(0,0,0,0.8);
+      padding:15px;
+      border-radius:10px;
+      text-align:center;
+    }
+    #startScreen, #endScreen {
+      position:absolute;
+      width:100%;
+      top:40%;
+      text-align:center;
+    }
+    button { padding:10px; margin:5px; }
+  </style>
+</head>
+<body>
+
+<canvas id="game"></canvas>
+
+<div id="startScreen">
+  <h1>🏎️ Math Kart</h1>
+  <button onclick="startGame('fast')">⚡ Speed</button>
+  <button onclick="startGame('balanced')">⚖️ Balanced</button>
+  <button onclick="startGame('control')">🎯 Control</button>
+</div>
+
+<div id="endScreen" style="display:none;">
+  <h1 id="resultText"></h1>
+  <button onclick="location.reload()">Play Again</button>
+</div>
+
+<div id="ui" style="display:none;">
+  <div id="lap"></div>
+  <div id="position"></div>
+  <div id="question"></div>
+  <div id="answers"></div>
+  <div id="itemDisplay">Item: None</div>
+</div>
+
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+canvas.width=window.innerWidth;
+canvas.height=window.innerHeight;
+
+let player, opponents=[], obstacles=[], itemBoxes=[];
+let laps=0, maxLaps=3;
+let gameRunning=false;
+let countdown=3;
+
+// Start
+function startGame(type){
+  document.getElementById("startScreen").style.display="none";
+  document.getElementById("ui").style.display="block";
+
+  player={x:canvas.width/2,y:canvas.height-100,speed:5,item:null,drift:0,shield:false};
+
+  if(type==="fast") player.speed=7;
+  if(type==="balanced") player.speed=5;
+  if(type==="control") player.speed=4;
+
+  opponents=[];
+  for(let i=0;i<3;i++){
+    opponents.push({
+      x:Math.random()*canvas.width,
+      y:canvas.height-200-i*60,
+      speed:4+Math.random()*2,
+      laps:0
+    });
+  }
+
+  startCountdown();
+}
+
+function startCountdown(){
+  let interval=setInterval(()=>{
+    if(countdown===0){
+      clearInterval(interval);
+      gameRunning=true;
+    }
+    countdown--;
+  },1000);
+}
+
+// Controls
+let left=false,right=false,drifting=false;
+
+document.addEventListener("keydown",e=>{
+  if(e.key==="ArrowLeft") left=true;
+  if(e.key==="ArrowRight") right=true;
+  if(e.key===" ") drifting=true;
+  if(e.key==="Enter") useItem();
+});
+document.addEventListener("keyup",e=>{
+  if(e.key==="ArrowLeft") left=false;
+  if(e.key==="ArrowRight") right=false;
+  if(e.key===" ") {
+    drifting=false;
+    player.speed+=player.drift;
+    player.drift=0;
+  }
+});
+
+// ✅ ALL 15 HONORS QUESTIONS
+const questions = [
+  { q: "Jacket: 30% off + 6% tax = $37.10. Original price?", a: ["$50", "$55", "$60"], c: 1 },
+  { q: "Shoes: 20% off + 8% tax = $51.84. Original price?", a: ["$60", "$65", "$70"], c: 2 },
+  { q: "Game: $48 → final $45.36 after tax. Discount %?", a: ["10%", "15%", "20%"], c: 0 },
+
+  { q: "Slope (2,5) → (6,13)?", a: ["2", "3", "4"], c: 1 },
+  { q: "Slope (-3,4) → (1,-8)?", a: ["-3", "-2", "-4"], c: 0 },
+  { q: "Slope of vertical line?", a: ["0", "undefined", "1"], c: 1 },
+
+  { q: "Slope=3, intercept=-2 → equation?", a: ["y=3x-2", "y=2x-3", "y=-3x+2"], c: 0 },
+  { q: "Through (1,2), slope=4?", a: ["y=4x-2", "y=4x+2", "y=2x+4"], c: 0 },
+  { q: "y=-2x+5 → slope?", a: ["-2", "5", "2"], c: 0 },
+
+  { q: "Gym: $10 + $5 per visit?", a: ["y=5x+10", "y=10x+5", "y=5x-10"], c: 0 },
+  { q: "Phone: $20 + $0.10/text?", a: ["y=0.10x+20", "y=20x+0.10", "y=0.10x-20"], c: 0 },
+  { q: "Rental: $50 + $0.25 per mile, 120 miles?", a: ["$70", "$80", "$85"], c: 1 },
+
+  { q: "Line (2,3) & (6,11): slope?", a: ["2", "3", "4"], c: 0 },
+  { q: "y=2x+1 and y=-x+7 intersect at x=?", a: ["2", "3", "4"], c: 0 },
+  { q: "25% off + 8% tax = $11.34. Original?", a: ["$14", "$15", "$16"], c: 0 }
+];
+
+let qi=0;
+
+function loadQ(){
+  let q=questions[qi];
+  document.getElementById("question").innerText=q.q;
+  let div=document.getElementById("answers");
+  div.innerHTML="";
+  q.a.forEach((ans,i)=>{
+    let b=document.createElement("button");
+    b.innerText=ans;
+    b.onclick=()=>check(i);
+    div.appendChild(b);
+  });
+}
+function check(i){
+  if(i===questions[qi].c){player.speed+=1;}
+  else{player.speed=Math.max(3,player.speed-1);}
+  qi=(qi+1)%questions.length;
+  loadQ();
+}
+
+// Items
+function useItem(){
+  if(player.item==="boost") player.speed+=3;
+  if(player.item==="slow") opponents.forEach(o=>o.speed-=1);
+  if(player.item==="shield"){player.shield=true; setTimeout(()=>player.shield=false,3000);}
+  player.item=null;
+  updateItemUI();
+}
+function updateItemUI(){
+  document.getElementById("itemDisplay").innerText="Item: "+(player.item||"None");
+}
+
+// Spawns
+setInterval(()=>obstacles.push({x:Math.random()*canvas.width,y:-20,size:30}),1200);
+setInterval(()=>itemBoxes.push({x:Math.random()*canvas.width,y:-20,size:25}),3000);
+
+// Update
+function update(){
+  if(!gameRunning) return;
+
+  if(left) player.x-= drifting?20:40;
+  if(right) player.x+= drifting?20:40;
+  if(drifting) player.drift+=0.05;
+
+  obstacles.forEach((o,i)=>{
+    o.y+=player.speed;
+    if(o.x<player.x+20 && o.x+o.size>player.x-20 && o.y<player.y+20){
+      if(!player.shield) player.speed-=2;
+      obstacles.splice(i,1);
+    }
+  });
+
+  itemBoxes.forEach((b,i)=>{
+    b.y+=player.speed;
+    if(b.x<player.x+20 && b.x+b.size>player.x-20 && b.y<player.y+20){
+      let items=["boost","slow","shield"];
+      player.item=items[Math.floor(Math.random()*items.length)];
+      updateItemUI();
+      itemBoxes.splice(i,1);
+    }
+  });
+
+  opponents.forEach(o=>{
+    o.y-=o.speed;
+    if(o.y<0){o.y=canvas.height; o.laps++;}
+  });
+
+  if(player.y<0){
+    player.y=canvas.height-100;
+    laps++;
+    if(laps>=maxLaps) endGame();
+  }
+}
+
+// End
+function endGame(){
+  gameRunning=false;
+  document.getElementById("ui").style.display="none";
+  document.getElementById("endScreen").style.display="block";
+
+  let pos=1;
+  opponents.forEach(o=>{ if(o.laps>laps) pos++; });
+
+  document.getElementById("resultText").innerText="Finished in place: "+pos;
+}
+
+// Draw
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  ctx.fillStyle="gray";
+  for(let i=0;i<30;i++){
+    let y=i*30;
+    let w=200+i*10;
+    ctx.fillRect(player.x-w/2,y,w,20);
+  }
+
+  ctx.fillStyle="red";
+  obstacles.forEach(o=>ctx.fillRect(o.x,o.y,o.size,o.size));
+
+  ctx.fillStyle="cyan";
+  itemBoxes.forEach(b=>ctx.fillRect(b.x,b.y,b.size,b.size));
+
+  ctx.fillStyle="orange";
+  opponents.forEach(o=>ctx.fillRect(o.x,o.y,30,30));
+
+  ctx.fillStyle=player.shield?"blue":"lime";
+  ctx.fillRect(player.x-15,player.y,30,30);
+
+  ctx.fillStyle="white";
+  ctx.fillText("Lap: "+laps+"/"+maxLaps,20,30);
+  ctx.fillText("Countdown: "+(countdown>0?countdown:"GO!"),20,50);
+}
+
+// Loop
+function loop(){
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+loadQ();
+loop();
+</script>
+
+</body>
+</html>
